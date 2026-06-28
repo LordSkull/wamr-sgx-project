@@ -3,7 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
  */
 
+#include "sgx_urts.h"
+#include <cstdint>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <stdbool.h>
 #include <string.h>
@@ -15,8 +18,13 @@
 #include <cstring>
 
 #include "Enclave_u.h"
+#include "sgx_error.h"
 #include "sgx_urts.h"
 #include "pal_api.h"
+
+#include "sgx_dcap_ql_wrapper.h"
+#include "sgx_quote_3.h"
+
 
 #ifndef TRUE
 #define TRUE 1
@@ -33,6 +41,85 @@
 #define TEST_OCALL_API 0
 
 static sgx_enclave_id_t g_eid = 0;
+
+int generate_qpl_quote(
+        sgx_enclave_id_t eid,
+        uint8_t **quote_buf,
+        uint32_t *quote_size,
+        const uint8_t *wasm_buf,
+        uint32_t wasm_size
+)
+{
+    quote3_error_t qe_ret;
+    sgx_status_t ecall_ret;
+    sgx_status_t ret;
+    sgx_status_t enclave_ret;
+
+    sgx_target_info_t qe_target_info;
+    sgx_report_t report;
+
+    qe_ret = sgx_qe_get_target_info(&qe_target_info);
+
+    if (qe_ret != SGX_QL_SUCCESS) {
+        printf("sgx_qe_get_target_info failed: 0x%x\n", qe_ret);
+        return -1;
+    }
+
+    ret =
+        ecall_create_wasm_attestation_report(
+            eid,
+            &ecall_ret,
+            &qe_target_info,
+            wasm_buf,
+            wasm_size,
+            &report);
+
+    if (ret != SGX_SUCCESS) {
+        printf("ECALL failed: 0x%x\n", ecall_ret);
+        return -1;
+    }
+
+    if (ret != SGX_SUCCESS) {
+        printf("sgx_create_report failed: 0x%x\n", enclave_ret);
+        return -1;
+    }
+
+    qe_ret = sgx_qe_get_quote_size(quote_size);
+
+    if (qe_ret != SGX_QL_SUCCESS) {
+        printf("sgx_qe_get_quote_size failed: 0x%x\n", qe_ret);
+        return -1;
+    }
+
+    *quote_buf = (uint8_t *)malloc(*quote_size);
+
+    if (*quote_buf == NULL) {
+        printf("malloc failed\n");
+        return -1;
+    }
+
+    memset(*quote_buf, 0, *quote_size);
+
+    qe_ret =
+        sgx_qe_get_quote(
+            &report,
+            *quote_size,
+            *quote_buf);
+
+    if (qe_ret != SGX_QL_SUCCESS) {
+        printf("sgx_qe_get_quote failed: 0x%x\n", qe_ret);
+
+        free(*quote_buf);
+        *quote_buf = NULL;
+
+        return -1;
+    }
+
+    printf("Quote generated successfully\n");
+    printf("Quote size = %u bytes\n", *quote_size);
+
+    return 0;
+}
 
 sgx_enclave_id_t
 pal_get_enclave_id(void)
@@ -684,6 +771,9 @@ main(int argc, char *argv[])
     const char *addr_pool[8] = { NULL };
     uint32_t addr_pool_size = 0;
     uint32_t max_thread_num = 4;
+    uint8_t *quote = NULL;
+    uint32_t quote_size = 0;
+    int verifier_status = 0;
 #if WASM_ENABLE_STATIC_PGO != 0
     const char *gen_prof_file = NULL;
 #endif
@@ -831,6 +921,39 @@ main(int argc, char *argv[])
         goto fail2;
     }
 
+    if (generate_qpl_quote(
+            g_eid,
+            &quote,
+            &quote_size,
+            wasm_file_buf,
+            wasm_file_size) == 0)
+    {
+        FILE *f = fopen("quote.bin", "wb");
+
+        if (f == NULL) {
+        printf("failed to open quote.bin\n");
+        }
+        else {
+            fwrite(quote, 1, quote_size, f);
+            fclose(f);
+            printf("[APP.cpp] Quote written to quote.bin (%u bytes)\n", quote_size);
+        }
+        free(quote);
+        quote = NULL;
+    }
+
+     /*
+    verifier_status = system("python3 verifier_check_attestation.py");
+
+    if (verifier_status != 0) {
+        goto fail2;
+    }
+
+    printf("[APP.cpp] Attestation OK: continuing Wasm execution.\n");
+
+    */
+
+    
     /* Set wasi arguments */
     if (!set_wasi_args(wasm_module, dir_list, dir_list_size, env_list,
                        env_list_size, 0, 1, 2, argv, argc, addr_pool,

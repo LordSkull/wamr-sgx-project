@@ -4,7 +4,7 @@
  */
 
 #define WASM_ENABLE_SGX_IPFS 0
-#define WASM_ENABLE_LIB_RATS 0
+#define WASM_ENABLE_LIB_RATS 1
 
 enclave {
     from "sgx_tstdc.edl" import *;
@@ -26,6 +26,11 @@ enclave {
                                          unsigned cmd_buf_size);
         public void ecall_iwasm_main([user_check]uint8_t *wasm_file_buf,
                                      uint32_t wasm_file_size);
+        public sgx_status_t ecall_create_wasm_attestation_report(
+                                            [in] sgx_target_info_t *qe_target_info,
+                                            [in, size=wasm_size] const uint8_t *wasm_buf,
+                                            uint32_t wasm_size,
+                                            [out] sgx_report_t *report);
     };
 
     untrusted {

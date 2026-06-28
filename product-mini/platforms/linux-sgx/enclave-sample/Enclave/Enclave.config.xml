@@ -9,7 +9,7 @@
   <TCSNum>10</TCSNum>
   <TCSPolicy>1</TCSPolicy>
   <!-- Debug mode disabled for production enclave security -->
-  <DisableDebug>1</DisableDebug>
+  <DisableDebug>0</DisableDebug>
   <MiscSelect>0</MiscSelect>
   <MiscMask>0xFFFFFFFF</MiscMask>
 </EnclaveConfiguration>

@@ -3,9 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
  */
 
+#include "sgx_report.h"
+#include "sgx_utils.h"
+#include "sgx_error.h"
+#include "sgx_tcrypto.h"
+//#include <cstdint>
 #include <stdio.h>
 #include <string.h>
-#include <inttypes.h>
 #include <stdbool.h>
 
 #include "Enclave_t.h"
@@ -92,6 +96,61 @@ typedef struct HandleTableEntry {
 static HandleTableEntry module_table[MAX_MODULES] = { 0 };
 static uint32 next_module_id = 1;
 static korp_mutex module_table_lock = OS_THREAD_MUTEX_INITIALIZER;
+
+
+/* Function to hash the wasm module and print the computed hash */
+sgx_status_t
+hash_wasm(const uint8_t *wasm_buf,
+    uint32_t wasm_size,
+    uint8_t *hash_out)
+{
+    if (wasm_buf == NULL || wasm_size == 0 || hash_out == NULL) {
+        return SGX_ERROR_INVALID_PARAMETER;
+    }
+
+    sgx_sha256_hash_t hash;
+
+    sgx_status_t ret = sgx_sha256_msg(
+        wasm_buf,
+        wasm_size,
+        &hash
+    );
+
+    if (ret != SGX_SUCCESS) {
+        return ret;
+    }
+
+    memcpy(hash_out, hash, 32);
+
+    return SGX_SUCCESS;
+}
+
+
+/* Function to generate a cryptographic report of the enclave */
+sgx_status_t
+ecall_create_wasm_attestation_report(
+    sgx_target_info_t *qe_target_info,
+    const uint8_t *wasm_buf,
+    uint32_t wasm_size,
+    sgx_report_t *report)
+{
+    sgx_report_data_t report_data = {0};
+    uint8_t wasm_hash[32] = {0};
+
+    sgx_status_t ret = hash_wasm(wasm_buf, wasm_size, wasm_hash);
+
+    if (ret != SGX_SUCCESS) {
+        return ret;
+    }
+
+    memcpy(report_data.d, wasm_hash, 32);
+
+    return sgx_create_report(
+        qe_target_info,
+        &report_data,
+        report);
+}
+
 
 /* : Allocate secure handle for EnclaveModule, preventing pointer
  * exposure */
